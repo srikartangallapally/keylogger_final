@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Online Test - Demo</title>
+    <link rel="stylesheet" href="style.css" />
+</head>
+
+<body>
+    <div class="container">
+        <header>
+            <h1>Mock Online Exam</h1>
+            <div class="meta">
+                <div id="timer">Timer: <span id="time">00:00:00</span></div>
+                <div id="status">Status: <span id="statusText">stopped</span></div>
+            </div>
+        </header>
+
+        <main>
+            <aside class="panel left">
+                <h2>Questions</h2>
+                <div class="question">
+                    <div class="qnum">Q1.</div>
+                    <div class="qtext">This is a sample question. Choose the correct option.</div>
+                    <label><input type="radio" name="q1"> Option A</label>
+                    <label><input type="radio" name="q1"> Option B</label>
+                    <label><input type="radio" name="q1"> Option C</label>
+                    <label><input type="radio" name="q1"> Option D</label>
+                </div>
+                <!-- more fake questions to mimic exam -->
+            </aside>
+
+            <section class="panel center">
+                <div class="controls">
+                    <button id="startBtn" class="btn start">Start Test</button>
+                    <button id="endBtn" class="btn end" disabled>End Test</button>
+                </div>
+
+                <div class="console">
+                    <h3>Python Script Output</h3>
+                    <pre id="output"></pre>
+                </div>
+            </section>
+
+            <aside class="panel right">
+                <h2>Navigation</h2>
+                <ul class="qnav">
+                    <li>Q1</li>
+                    <li>Q2</li>
+                    <li>Q3</li>
+                    <li>Q4</li>
+                </ul>
+            </aside>
+        </main>
+    </div>
+
+    <script>
+        const startBtn = document.getElementById("startBtn");
+        const endBtn = document.getElementById("endBtn");
+        const outputEl = document.getElementById("output");
+        const statusText = document.getElementById("statusText");
+        const timeEl = document.getElementById("time");
+
+        let es = null;
+        let timerInterval = null;
+        let startTime = null;
+
+        function formatTime(ms) {
+            const s = Math.floor(ms / 1000);
+            const hh = String(Math.floor(s / 3600)).padStart(2, '0');
+            const mm = String(Math.floor((s % 3600) / 60)).padStart(2, '0');
+            const ss = String(s % 60).padStart(2, '0');
+            return `${hh}:${mm}:${ss}`;
+        }
+
+        function startTimer() {
+            startTime = Date.now();
+            timerInterval = setInterval(() => {
+                timeEl.textContent = formatTime(Date.now() - startTime);
+            }, 250);
+        }
+        function stopTimer() {
+            clearInterval(timerInterval);
+            timerInterval = null;
+        }
+
+        // Hook up SSE for live logs & status
+        function openEvents() {
+            if (es) return;
+            es = new EventSource("/events");
+            es.addEventListener("stdout", ev => {
+                const d = JSON.parse(ev.data);
+                outputEl.textContent += d.text;
+                outputEl.scrollTop = outputEl.scrollHeight;
+            });
+            es.addEventListener("stderr", ev => {
+                const d = JSON.parse(ev.data);
+                outputEl.textContent += "[stderr] " + d.text;
+                outputEl.scrollTop = outputEl.scrollHeight;
+            });
+            es.addEventListener("status", ev => {
+                const d = JSON.parse(ev.data);
+                if (d.state === "running") {
+                    statusText.textContent = "running";
+                    startBtn.disabled = true;
+                    endBtn.disabled = false;
+                    startTimer();
+                } else {
+                    statusText.textContent = "stopped";
+                    startBtn.disabled = false;
+                    endBtn.disabled = true;
+                    stopTimer();
+                }
+            });
+            es.onerror = () => {
+                // allow SSE to reconnect automatically (EventSource does)
+            };
+        }
+
+        startBtn.addEventListener("click", async () => {
+            openEvents();
+            outputEl.textContent = ""; // clear console if you want
+            try {
+                const r = await fetch("/start");
+                const j = await r.json();
+                if (!j.ok) {
+                    outputEl.textContent += "Error: " + j.message + "\n";
+                } else {
+                    outputEl.textContent += "Python script started...\n";
+                }
+            } catch (e) {
+                outputEl.textContent += "Network error starting script: " + e + "\n";
+            }
+        });
+
+        endBtn.addEventListener("click", async () => {
+            try {
+                const r = await fetch("/stop");
+                const j = await r.json();
+                outputEl.textContent += (j.message || JSON.stringify(j)) + "\n";
+            } catch (e) {
+                outputEl.textContent += "Network error stopping script: " + e + "\n";
+            }
+        });
+    </script>
+</body>
+
+</html>
